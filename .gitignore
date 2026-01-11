@@ -46,7 +46,6 @@ results/
 *.log
 litellm_proxy.log
 logs/
-*.log
 
 # AutoGen cache and temporary files
 .cache/
