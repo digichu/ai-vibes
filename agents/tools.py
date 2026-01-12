@@ -27,7 +27,10 @@ def update_results_json(
         customer_model: Model used for customer AI
         answer_agent: Model name of the answer agent
         session_1_result: Result from session 1 (turns_until_brand_mentioned)
-        session_2_result: Result from session 2 (sentiment)
+        session_2_result: Result from session 2, containing:
+            - sentiment: Sentiment analysis result (e.g., "Favorable", "Unfavorable")
+            - attributes: Dictionary with categorized brand attributes:
+                {"positive": ["word1", "word2"], "negative": ["word3"]}
     
     Returns:
         Success message

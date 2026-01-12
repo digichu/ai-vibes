@@ -740,6 +740,26 @@ class SentimentTestingApp:
                     self._log_message(
                         f"    Session 2 - Sentiment: {result['session_2']['sentiment']}"
                     )
+                    
+                    # Display brand attributes if available
+                    session_2 = result.get('session_2', {})
+                    attributes = session_2.get('attributes', {})
+                    if attributes:
+                        positive_attrs = attributes.get('positive', [])
+                        negative_attrs = attributes.get('negative', [])
+                        
+                        if positive_attrs:
+                            self._log_message(
+                                f"    Session 2 - Positive attributes: {', '.join(positive_attrs)}"
+                            )
+                        if negative_attrs:
+                            self._log_message(
+                                f"    Session 2 - Negative attributes: {', '.join(negative_attrs)}"
+                            )
+                        if not positive_attrs and not negative_attrs:
+                            self._log_message(
+                                "    Session 2 - No attributes extracted"
+                            )
                 
                 self._log_message("\n" + "="*60)
                 self._log_message("Results saved to: results/results.json")

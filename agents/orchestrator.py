@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from typing import List, Dict, Any, Optional, Callable
 from .agents import create_customer_agent, create_answer_agent
-from .measurement import analyze_brand_mention_turns, analyze_brand_sentiment
+from .measurement import analyze_brand_mention_turns, analyze_brand_sentiment, extract_brand_attributes
 from .chat_logger import ChatLogger
 
 
@@ -341,6 +341,20 @@ class TestRunner:
             
             if self.progress_callback:
                 self.progress_callback(f"Session 2: Sentiment: {sentiment}")
+                self.progress_callback(f"Session 2: Extracting brand attributes...")
+            
+            # Extract brand attributes
+            attributes = extract_brand_attributes(
+                session2_history,
+                self.key_brand
+            )
+            
+            if self.progress_callback:
+                positive_count = len(attributes.get("positive", []))
+                negative_count = len(attributes.get("negative", []))
+                self.progress_callback(
+                    f"Session 2: Extracted {positive_count} positive and {negative_count} negative attributes"
+                )
             
             # Store result
             result = {
@@ -349,7 +363,8 @@ class TestRunner:
                     "turns_until_brand_mentioned": turns_until_brand
                 },
                 "session_2": {
-                    "sentiment": sentiment
+                    "sentiment": sentiment,
+                    "attributes": attributes
                 }
             }
             self.results.append(result)

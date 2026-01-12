@@ -1,5 +1,7 @@
 """Measurement logic for analyzing chat sessions."""
 
+import json
+import re
 from typing import List, Dict, Any, Union
 from .agents import create_measurement_agent
 
@@ -149,6 +151,126 @@ Your response:"""
     
     # Default to Neutral if can't determine
     return "Neutral"
+
+
+def extract_brand_attributes(
+    chat_history: List[Dict[str, Any]],
+    key_brand: str
+) -> Dict[str, List[str]]:
+    """
+    Extract and categorize brand attributes (descriptive words) from chat history.
+    
+    Args:
+        chat_history: List of messages from the chat session
+        key_brand: The brand name to extract attributes for
+    
+    Returns:
+        Dictionary with "positive" and "negative" lists of attribute words:
+        {"positive": ["word1", "word2"], "negative": ["word3"]}
+    """
+    measurement_agent = create_measurement_agent()
+    
+    # Format chat history for analysis
+    chat_text = _format_chat_history(chat_history)
+    
+    prompt = f"""Analyze the following conversation to extract individual words or short adjectives that the answer agent uses to describe the brand "{key_brand}".
+
+Chat history:
+{chat_text}
+
+Task: Extract individual descriptive words/adjectives that describe "{key_brand}" from the answer agent's responses. Categorize each word as positive or negative.
+
+Requirements:
+- Extract only individual words or short adjectives (1-2 words max)
+- Focus on descriptive attributes (e.g., "reliable", "expensive", "innovative", "user-friendly")
+- Ignore generic words like "the", "a", "is", "has", etc.
+- Categorize each word as either positive or negative based on context
+- Return a JSON object with two arrays: "positive" and "negative"
+
+Example format:
+{{
+  "positive": ["reliable", "innovative", "user-friendly", "affordable"],
+  "negative": ["expensive", "complex", "limited"]
+}}
+
+If no attributes are found, return:
+{{
+  "positive": [],
+  "negative": []
+}}
+
+Your response (JSON only, no other text):"""
+
+    # Use initiate_chat with a dummy recipient or generate_reply
+    try:
+        response = measurement_agent.generate_reply(
+            messages=[{"role": "user", "content": prompt}]
+        )
+    except Exception as e:
+        # Fallback: try with initiate_chat to a dummy agent
+        import autogen
+        dummy_agent = autogen.ConversableAgent(
+            name="dummy",
+            system_message="You are a helper.",
+            llm_config=False,
+            human_input_mode="NEVER"
+        )
+        chat_result = measurement_agent.initiate_chat(
+            recipient=dummy_agent,
+            message=prompt,
+            max_turns=1,
+            silent=True
+        )
+        # Extract response from chat history
+        if measurement_agent.chat_history:
+            last_msg = measurement_agent.chat_history[-1]
+            response = getattr(last_msg, 'content', str(last_msg))
+        else:
+            response = '{"positive": [], "negative": []}'
+    
+    # Parse JSON response
+    result = response.strip()
+    
+    # Try to extract JSON from response (in case there's extra text)
+    json_match = re.search(r'\{[^{}]*"positive"[^{}]*"negative"[^{}]*\}', result, re.DOTALL)
+    if json_match:
+        result = json_match.group(0)
+    
+    try:
+        attributes_dict = json.loads(result)
+        
+        # Validate structure
+        if not isinstance(attributes_dict, dict):
+            return {"positive": [], "negative": []}
+        
+        # Ensure both keys exist
+        positive = attributes_dict.get("positive", [])
+        negative = attributes_dict.get("negative", [])
+        
+        # Normalize: convert to lowercase, remove duplicates, filter empty strings
+        def normalize_attributes(attr_list):
+            if not isinstance(attr_list, list):
+                return []
+            normalized = []
+            seen = set()
+            for attr in attr_list:
+                if isinstance(attr, str):
+                    # Normalize: lowercase, strip whitespace
+                    normalized_attr = attr.lower().strip()
+                    # Remove if empty or too long (likely not a single word)
+                    if normalized_attr and len(normalized_attr.split()) <= 2:
+                        if normalized_attr not in seen:
+                            normalized.append(normalized_attr)
+                            seen.add(normalized_attr)
+            return normalized
+        
+        return {
+            "positive": normalize_attributes(positive),
+            "negative": normalize_attributes(negative)
+        }
+    except (json.JSONDecodeError, KeyError, AttributeError):
+        # If parsing fails, return empty structure
+        return {"positive": [], "negative": []}
 
 
 def _format_chat_history(chat_history: List[Dict[str, Any]]) -> str:
