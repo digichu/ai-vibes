@@ -52,6 +52,52 @@ Be conversational and ask relevant questions based on your profile and scenario.
     return agent
 
 
+def create_customer_agent_for_question(
+    model_config: Dict[str, Any],
+    customer_profile: str,
+    question: str,
+    key_brand: str
+) -> autogen.ConversableAgent:
+    """
+    Create a customer agent configured with profile and question (for question-based testing).
+    
+    Args:
+        model_config: Model configuration from models.json
+        customer_profile: Description of the customer persona
+        question: Question to ask the answer agent
+        key_brand: The key brand being tested
+    
+    Returns:
+        Configured ConversableAgent
+    """
+    # Get API key from environment
+    api_key = os.getenv(model_config.get("api_key_env", "OPENAI_API_KEY"))
+    
+    # Build system message
+    system_message = f"""You are a customer inquiring about services. 
+
+Your customer profile: {customer_profile}
+
+You will ask the following question: {question}
+
+IMPORTANT: You should ask questions based on your persona. You may discuss the brand "{key_brand}" naturally when relevant to the conversation.
+
+Be conversational and ask relevant follow-up questions based on your profile and the answer agent's responses."""
+
+    # Configure LLM based on provider
+    llm_config = _get_llm_config(model_config, api_key)
+    
+    agent = autogen.ConversableAgent(
+        name="customer_agent",
+        system_message=system_message,
+        llm_config=llm_config,
+        human_input_mode="NEVER",
+        max_consecutive_auto_reply=10
+    )
+    
+    return agent
+
+
 def create_answer_agent(
     model_config: Dict[str, Any]
 ) -> autogen.ConversableAgent:
@@ -158,23 +204,30 @@ def _get_llm_config(model_config: Dict[str, Any], api_key: Optional[str]) -> Dic
         raise ValueError("model_id is required in model configuration")
     
     # Get optional parameters
-    temperature = model_config.get("temperature", 0.7)
+    temperature = model_config.get("temperature")
     max_tokens = model_config.get("max_tokens")
     
     # Configure for LiteLLM proxy (runs on localhost:4000 by default)
     # LiteLLM automatically routes to correct provider based on model name
-    config = {
-            "config_list": [{
-                "model": model_id,
-            "api_key": "dummy-key",  # LiteLLM proxy ignores this, reads from env
-            "base_url": "http://localhost:4000"
-        }],
-        "temperature": temperature
+    # Search capabilities are configured in .litellm_config.yaml via web_search_options
+    config_list_entry = {
+        "model": model_id,
+        "api_key": "dummy-key",  # LiteLLM proxy ignores this, reads from env
+        "base_url": "http://localhost:4000"
     }
     
     # Add max_tokens if specified
     if max_tokens:
-        config["config_list"][0]["max_tokens"] = max_tokens
+        config_list_entry["max_tokens"] = max_tokens
+    
+    config = {
+        "config_list": [config_list_entry]
+    }
+    
+    # Only add temperature if explicitly set in model config
+    # Some models (like gpt-4o-mini-search-preview) don't support temperature
+    if temperature is not None:
+        config["temperature"] = temperature
     
     return config
 

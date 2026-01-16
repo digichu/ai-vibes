@@ -3,7 +3,7 @@
 import json
 from datetime import datetime
 from typing import List, Dict, Any, Optional, Callable
-from .agents import create_customer_agent, create_answer_agent
+from .agents import create_customer_agent, create_customer_agent_for_question, create_answer_agent
 from .measurement import analyze_brand_mention_turns, analyze_brand_sentiment, extract_brand_attributes
 from .chat_logger import ChatLogger
 
@@ -405,5 +405,211 @@ class TestRunner:
                 answer_agent=result["answer_agent"],
                 session_1_result=result["session_1"],
                 session_2_result=result["session_2"]
+            )
+
+
+class QuestionTestRunner:
+    """Coordinates question-based testing workflow with multiple re-runs."""
+    
+    def __init__(
+        self,
+        customer_profile: str,
+        question: str,
+        key_brand: str,
+        customer_model_config: Dict[str, Any],
+        answer_model_configs: List[Dict[str, Any]],
+        num_reruns: int = 1,
+        progress_callback: Optional[Callable[[str], None]] = None,
+        enable_logging: bool = True
+    ):
+        """
+        Initialize question-based test runner.
+        
+        Args:
+            customer_profile: Customer profile description
+            question: Question to ask the answer agent
+            key_brand: Key brand name
+            customer_model_config: Model config for customer AI
+            answer_model_configs: List of model configs for answer agents
+            num_reruns: Number of times to run the question session for each model
+            progress_callback: Optional callback for progress updates
+            enable_logging: Whether to enable chat logging (default: True)
+        """
+        self.customer_profile = customer_profile
+        self.question = question
+        self.key_brand = key_brand
+        self.customer_model_config = customer_model_config
+        self.answer_model_configs = answer_model_configs
+        self.num_reruns = num_reruns
+        self.progress_callback = progress_callback
+        self.results: List[Dict[str, Any]] = []
+        
+        # Initialize chat logger if enabled
+        self.chat_logger = ChatLogger() if enable_logging else None
+    
+    def run(self) -> Dict[str, Any]:
+        """
+        Run the question-based test suite.
+        
+        Returns:
+            Dictionary with test results including aggregated data
+        """
+        from .tools import update_question_results_json
+        
+        timestamp = datetime.now().isoformat()
+        
+        if self.progress_callback:
+            self.progress_callback(f"Starting question-based test run at {timestamp}")
+            self.progress_callback(f"Testing {len(self.answer_model_configs)} answer agent(s)")
+            self.progress_callback(f"Running {self.num_reruns} re-run(s) per model")
+        
+        # Create customer agent once (reused for all tests)
+        customer_agent = create_customer_agent_for_question(
+            self.customer_model_config,
+            self.customer_profile,
+            self.question,
+            self.key_brand
+        )
+        
+        for idx, answer_model_config in enumerate(self.answer_model_configs, 1):
+            answer_agent_name = answer_model_config.get("name", f"Agent {idx}")
+            
+            if self.progress_callback:
+                self.progress_callback(f"\n--- Testing Answer Agent: {answer_agent_name} ---")
+            
+            # Create answer agent
+            answer_agent = create_answer_agent(answer_model_config)
+            
+            # Run multiple sessions (re-runs)
+            runs = []
+            all_sentiments = []
+            all_attributes_positive = {}
+            all_attributes_negative = {}
+            
+            for run_num in range(1, self.num_reruns + 1):
+                if self.progress_callback:
+                    self.progress_callback(f"Run {run_num}/{self.num_reruns}: Starting 4-turn conversation...")
+                
+                # Create session for this run
+                session = ChatSession(
+                    customer_agent,
+                    answer_agent,
+                    max_turns=4,
+                    progress_callback=self.progress_callback,
+                    chat_logger=self.chat_logger,
+                    session_id=f"{answer_agent_name}_run{run_num}_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                    session_metadata={
+                        "customer_model": self.customer_model_config.get("name", "Unknown"),
+                        "answer_model": answer_agent_name,
+                        "customer_profile": self.customer_profile,
+                        "question": self.question,
+                        "key_brand": self.key_brand,
+                        "session_type": "question",
+                        "run_number": run_num
+                    }
+                )
+                
+                # Start with the user's question
+                session_history = session.run(initial_message=self.question)
+                
+                if self.progress_callback:
+                    self.progress_callback(f"Run {run_num}/{self.num_reruns}: Completed. Analyzing sentiment...")
+                
+                # Analyze sentiment
+                sentiment = analyze_brand_sentiment(
+                    session_history,
+                    self.key_brand
+                )
+                
+                if self.progress_callback:
+                    self.progress_callback(f"Run {run_num}/{self.num_reruns}: Sentiment: {sentiment}")
+                    self.progress_callback(f"Run {run_num}/{self.num_reruns}: Extracting brand attributes...")
+                
+                # Extract brand attributes
+                attributes = extract_brand_attributes(
+                    session_history,
+                    self.key_brand
+                )
+                
+                if self.progress_callback:
+                    positive_count = len(attributes.get("positive", []))
+                    negative_count = len(attributes.get("negative", []))
+                    self.progress_callback(
+                        f"Run {run_num}/{self.num_reruns}: Extracted {positive_count} positive and {negative_count} negative attributes"
+                    )
+                
+                # Store run result
+                run_result = {
+                    "run_number": run_num,
+                    "sentiment": sentiment,
+                    "attributes": attributes
+                }
+                runs.append(run_result)
+                
+                # Aggregate data
+                all_sentiments.append(sentiment)
+                
+                # Count attribute frequencies
+                for attr in attributes.get("positive", []):
+                    all_attributes_positive[attr] = all_attributes_positive.get(attr, 0) + 1
+                
+                for attr in attributes.get("negative", []):
+                    all_attributes_negative[attr] = all_attributes_negative.get(attr, 0) + 1
+            
+            # Create aggregated result
+            aggregated = {
+                "sentiments": all_sentiments,
+                "attributes": {
+                    "positive": all_attributes_positive,
+                    "negative": all_attributes_negative
+                }
+            }
+            
+            # Store result for this answer agent
+            result = {
+                "answer_agent": answer_agent_name,
+                "runs": runs,
+                "aggregated": aggregated
+            }
+            self.results.append(result)
+            
+            if self.progress_callback:
+                self.progress_callback(f"Completed testing for {answer_agent_name}\n")
+        
+        # Compile final results
+        final_results = {
+            "timestamp": timestamp,
+            "customer_profile": self.customer_profile,
+            "question": self.question,
+            "key_brand": self.key_brand,
+            "customer_model": self.customer_model_config.get("name", "Unknown"),
+            "num_reruns": self.num_reruns,
+            "results": self.results
+        }
+        
+        # Save to JSON file
+        self._save_results(final_results)
+        
+        if self.progress_callback:
+            self.progress_callback("All tests completed! Results saved to results/results_question.json")
+        
+        return final_results
+    
+    def _save_results(self, results: Dict[str, Any]):
+        """Save results to JSON file."""
+        from .tools import update_question_results_json
+        
+        # Save each result individually using the tool
+        for result in results["results"]:
+            update_question_results_json(
+                timestamp=results["timestamp"],
+                customer_profile=results["customer_profile"],
+                question=results["question"],
+                key_brand=results["key_brand"],
+                customer_model=results["customer_model"],
+                num_reruns=results["num_reruns"],
+                answer_agent=result["answer_agent"],
+                runs=result["runs"],
+                aggregated=result["aggregated"]
             )
 

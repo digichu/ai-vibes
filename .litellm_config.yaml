@@ -25,6 +25,16 @@ model_list:
       model: gpt-4o
       api_key: os.environ/OPENAI_API_KEY
   
+  - model_name: gpt-4o-search-preview
+    litellm_params:
+      model: gpt-4o-search-preview
+      api_key: os.environ/OPENAI_API_KEY
+  
+  - model_name: gpt-4o-mini-search-preview
+    litellm_params:
+      model: gpt-4o-mini-search-preview
+      api_key: os.environ/OPENAI_API_KEY
+  
   - model_name: gpt-3.5-turbo
     litellm_params:
       model: gpt-3.5-turbo
@@ -81,4 +91,26 @@ model_list:
     litellm_params:
       model: xai/grok-4-0709
       api_key: os.environ/XAI_API_KEY
+  
+  # Google Gemini Models with Web Search Enabled
+  - model_name: gemini-2.5-flash-search-enabled
+    litellm_params:
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GOOGLE_API_KEY
+      tools:
+        - google_search: {}  # This enables the grounding tool by default
+  
+  - model_name: gemini-3-flash-preview-search-enabled
+    litellm_params:
+      model: gemini/gemini-3-flash-preview
+      api_key: os.environ/GOOGLE_API_KEY
+      tools:
+        - google_search: {}  # This enables the grounding tool by default
+  
+  - model_name: gemini-3-pro-preview-search-enabled
+    litellm_params:
+      model: gemini/gemini-3-pro-preview
+      api_key: os.environ/GOOGLE_API_KEY
+      tools:
+        - google_search: {}  # This enables the grounding tool by default
 
